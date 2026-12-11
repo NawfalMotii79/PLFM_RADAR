@@ -170,13 +170,22 @@ module tb_rxb_fullchain_latency;
     integer k;
 
     task feed_short_chirp_signal;
-        // Drive ddc with the chirp samples (autocorrelation: signal == ref).
-        // Multi_segment will buffer them and zero-pad to FFT_SIZE.
+        // Drive ddc with the chirp samples (autocorrelation: signal == ref),
+        // then keep the receive stream running with zeros for the rest of the
+        // capture window. multi_segment captures a full FFT_SIZE window from
+        // chirp_pulse (the listen period, not just the transmit pulse), and a
+        // real ADC never stops delivering samples after the chirp.
         integer j;
         begin
             for (j = 0; j < SHORT_LEN; j = j + 1) begin
                 ddc_i     <= {{2{stim_chirp_i[j][15]}}, stim_chirp_i[j]};  // sign-ext to 18b
                 ddc_q     <= {{2{stim_chirp_q[j][15]}}, stim_chirp_q[j]};
+                ddc_valid <= 1'b1;
+                @(posedge clk);
+            end
+            for (j = SHORT_LEN; j < FFT_SIZE + 16; j = j + 1) begin
+                ddc_i     <= 18'sd0;
+                ddc_q     <= 18'sd0;
                 ddc_valid <= 1'b1;
                 @(posedge clk);
             end
@@ -298,6 +307,9 @@ module tb_rxb_fullchain_latency;
         end else begin
             $display("\n=== TIMEOUT — chain did not produce all outputs ===");
             $display("ms_status=%b", ms_status);
+            // Without an explicit marker run_regression.sh counts a silent
+            // timeout as "PASS (completed)".
+            $display("[FAIL] Timeout: %0d / %0d matched-filter outputs", pc_out_count, FFT_SIZE);
         end
 
         repeat (1000) @(posedge clk);
