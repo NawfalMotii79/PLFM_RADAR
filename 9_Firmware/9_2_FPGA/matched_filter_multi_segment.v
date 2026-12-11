@@ -45,6 +45,22 @@ parameter BUFFER_SIZE = `RP_FFT_SIZE;              // 2048 (FFT pass size)
 parameter LONG_CHIRP_SAMPLES   = 3000;             // 30 us @ 100 MHz
 parameter MEDIUM_CHIRP_SAMPLES = 500;              // 5 us @ 100 MHz (chirp-v2)
 parameter SHORT_CHIRP_SAMPLES  = 100;              // 1 us @ 100 MHz (chirp-v2; was 50)
+
+// RX capture window for single-segment waveforms (SHORT / MEDIUM).
+// Capture starts on chirp_pulse, i.e. when the chirp starts transmitting, so
+// buffer index n holds the receive sample at round-trip delay n (1.5 m/sample).
+// The window must therefore span the LISTEN period, not just the transmit
+// pulse: capturing only SHORT_CHIRP_SAMPLES (100) / MEDIUM_CHIRP_SAMPLES (500)
+// limited echo coverage to ~150 m / ~750 m, and an echo at 450 m produced an
+// all-zero matched-filter output. Capturing the full FFT buffer makes the
+// circular correlation equal the linear correlation for lags
+// 0 .. BUFFER_SIZE - chirp_len (SHORT 0..1948 = 0..2.92 km, MEDIUM
+// 0..1548 = 0..2.32 km). The last chirp_len-1 lags wrap onto the start of the
+// window; they sit at the far edge of the 3 km grid.
+// Needs listen >= BUFFER_SIZE - chirp_len cycles (defaults: SHORT 17400,
+// MEDIUM 15600). A chirp_pulse that arrives while the filter is not idle is
+// ignored, as before.
+parameter RX_CAPTURE_SAMPLES   = BUFFER_SIZE;      // 2048 = 20.48 us of echo
 parameter OVERLAP_SAMPLES = `RP_OVERLAP_SAMPLES;   // 128
 parameter SEGMENT_ADVANCE = `RP_SEGMENT_ADVANCE;   // 2048 - 128 = 1920 samples
 parameter DEBUG = 1;                               // Debug output control
@@ -270,7 +286,7 @@ always @(posedge clk or negedge reset_n) begin
                                  chirp_samples_collected, LONG_FILL_END);
                         `endif
                     end else if (is_medium &&
-                                 chirp_samples_collected >= MEDIUM_CHIRP_SAMPLES) begin
+                                 chirp_samples_collected >= RX_CAPTURE_SAMPLES) begin
                         chirp_complete <= 1;
                         state <= ST_ZERO_PAD;
                         `ifdef SIMULATION
@@ -278,7 +294,7 @@ always @(posedge clk or negedge reset_n) begin
                                  chirp_samples_collected, BUFFER_SIZE);
                         `endif
                     end else if (!is_long && !is_medium &&
-                                 chirp_samples_collected >= SHORT_CHIRP_SAMPLES) begin
+                                 chirp_samples_collected >= RX_CAPTURE_SAMPLES) begin
                         chirp_complete <= 1;
                         state <= ST_ZERO_PAD;
                         `ifdef SIMULATION

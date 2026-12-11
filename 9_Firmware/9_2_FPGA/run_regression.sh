@@ -780,6 +780,25 @@ run_test --timeout=600 "RX-B Full-Chain Autocorrelation (tb_rxb_fullchain_latenc
     fft_engine_axi_bridge.v frequency_matched_filter.v \
     chirp_reference_rom.v
 
+# Range coverage: an echo at a known delay must peak at that range sample.
+# Guards against the RX capture window collapsing to the transmit pulse
+# (SHORT 100 / MEDIUM 500 samples), which made echoes beyond ~150 m / ~750 m
+# produce an all-zero matched-filter output.
+MF_ECHO_RTL=(
+    matched_filter_multi_segment.v matched_filter_processing_chain.v
+    fft_engine.v xfft_2048.v fft_engine_axi_bridge.v
+    frequency_matched_filter.v chirp_reference_rom.v
+)
+run_test --timeout=600 "MF Echo Delay SHORT @ 450 m (tb_mf_echo_delay)" \
+    tb/tb_mf_echo_short_450m.vvp \
+    -DWAVE=0 -DDELAY=300 tb/tb_mf_echo_delay.v "${MF_ECHO_RTL[@]}"
+run_test --timeout=600 "MF Echo Delay SHORT @ 2.85 km (tb_mf_echo_delay)" \
+    tb/tb_mf_echo_short_2850m.vvp \
+    -DWAVE=0 -DDELAY=1900 tb/tb_mf_echo_delay.v "${MF_ECHO_RTL[@]}"
+run_test --timeout=600 "MF Echo Delay MEDIUM @ 1.5 km (tb_mf_echo_delay)" \
+    tb/tb_mf_echo_medium_1500m.vvp \
+    -DWAVE=1 -DDELAY=1000 tb/tb_mf_echo_delay.v "${MF_ECHO_RTL[@]}"
+
 # ---------------------------------------------------------------------------
 # T-6 independent reference drift cosim (PR-M).
 # Bytewise spot-checks of NCO_SINE_LUT, fft_twiddle_{16,2048}.mem, and
